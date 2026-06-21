@@ -1,0 +1,35 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/*
+
+# Data files (do not commit large datasets to repository)
+data/raw/*.csv
+data/processed/*.csv
+data/raw/*.zip
+data/raw/*.gz
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Large relational databases
+data/processed/*.db
+*.db
+
+# LaTeX compilation auxiliary files
+reports/*.aux
+reports/*.log
+reports/*.out
+reports/*.toc
+reports/*.synctex.gz
+

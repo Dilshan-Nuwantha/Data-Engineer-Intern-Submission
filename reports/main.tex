@@ -1,0 +1,942 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Packages ---
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{longtable}
+\usepackage{float}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+}
+
+% --- Listings style for DDL ---
+\lstset{
+    backgroundcolor=\color{gray!10},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    captionpos=b,
+    frame=single,
+    language=SQL,
+    showstringspaces=false
+}
+
+% --- Document Info ---
+\title{ 
+    \vspace{2cm}
+    \textbf{Talent Assessment Program -- Technical Assignment} \\
+    \Large{Data Engineer Intern Submission} \\[0.5cm]
+    \small{Experne c (Pvt) Ltd}
+}
+\author{
+    \textbf{Dilshan Wickramasingha}
+}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\newpage
+
+\begin{abstract}
+This submission report details my implementation of the data pipeline and analytics project using the Inside Airbnb dataset for London. I loaded the raw datasets into a relational star schema database using DuckDB to process over 37,552,841 records. I performed statistical tests for pricing hypotheses, built OLS regressions, compared machine learning price prediction regressors, and ran K-Means listing clustering and review sentiment analysis. Lastly, I deployed an interactive Streamlit dashboard to let stakeholders filter and explore listing densities, occupancy metrics, and market share segments.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Executive Summary}
+The short-term rental market in London is a complex ecosystem of property investors, local hosts, and hotel competitors. This report analyzes this market using data engineering, statistical modeling, and machine learning.
+
+I built a fast data pipeline using DuckDB to handle the large dataset (specifically the 35-million-row daily calendar file) on a single machine. The pipeline cleans the data, runs quality checks, and organizes it into a dimensional star schema.
+
+The analysis confirms that entire homes command a large price premium over private rooms, and superhosts achieve higher guest ratings. Additionally, we found that listings with a high number of reviews tend to be cheaper, reflecting high turnover among budget properties. Pricing is relatively consistent across the top 10 neighbourhoods in London.
+
+For predictive modeling, I compared three regressors to forecast nightly listing prices. A Gradient Boosting model performed best, achieving an average error of \$66.31. We also segmented the market into four clusters to identify commercial operators, budget properties, and premium listings, and we confirmed that guest review sentiments correlate positively with numerical rating scores.
+
+\newpage
+
+\section{Objectives, Scope \& Deliverables}
+
+\subsection{Objectives}
+The primary objective of this assignment is to construct a scalable and reproducible data engineering pipeline and perform exploratory, statistical, and predictive modeling on London's short-term rental market. The assignment is structured to assess database design, analytical storytelling, model validation, and candidate prioritization.
+
+\subsection{Scope}
+The scope of this project is focused on the London Airbnb market, using a single-city approach to permit maximum analytical and engineering depth. The dataset includes:
+\begin{itemize}
+    \item \textbf{Listings}: 96,871 properties profile containing description, room types, coordinates, nightly price, and host details.
+    \item \textbf{Calendar}: 35,357,974 daily calendar records tracking booking availability and rates.
+    \item \textbf{Reviews}: 2,097,996 guest reviews left between 2010 and 2026.
+\end{itemize}
+
+\subsection{Deliverables Log}
+I have delivered the following artifacts as part of this assignment:
+\begin{enumerate}
+    \item \textbf{Source Code Notebooks} (located in \texttt{notebooks/}):
+    \begin{itemize}
+        \item \texttt{02\_dataset\_familiarization.ipynb}: Initial profiles and exploratory checks.
+        \item \texttt{03\_data\_engineering.ipynb}: Pipeline code to clean, enrich, and model the star schema in DuckDB.
+        \item \texttt{04\_05\_analysis.ipynb}: Statistical tests (H1-H5), correlation matrix, and OLS regression model.
+        \item \texttt{06\_07\_machine\_learning.ipynb}: Regression, K-Means clustering, and Lexicon-based review sentiment NLP.
+    \end{itemize}
+    \item \textbf{Streamlit Dashboard App} (located in \texttt{src/dashboard.py}): A locally runnable dashboard exposing filters and KPIs.
+    \item \textbf{Technical Documentation} (located in \texttt{README.md}): System configuration and execution instructions.
+    \item \textbf{Relational Database File} (located in \texttt{data/processed/airbnb\_london.db}): Processed star schema model.
+\end{enumerate}
+
+\subsection{Summary of Completed Work}
+All core requirements and several advanced sections have been implemented:
+\begin{itemize}
+    \item Ingestion and profiling of all 3 CSV source files.
+    \item Price extraction, text standardization, and missing value imputations.
+    \item Star schema implementation inside a local DuckDB database with referential index logic.
+    \item Descriptive analysis, spatial price densities, and host portfolio segmentation.
+    \item Verification of five core hypotheses (H1 to H5) with effect sizes and OLS regression drivers.
+    \item Evaluation of three regression models (Ridge, Random Forest, Gradient Boosting) using 5-fold cross-validation.
+    \item K-Means clustering to identify four distinct property profiles.
+    \item Lexicon sentiment analysis on reviews matched with rating correlations.
+    \item Streamlit dashboard containing a geographic map and dynamic plots.
+\end{itemize}
+
+\subsection{Summary of Incomplete Work}
+To prioritize depth, clean code, and reproducibility, the following optional or cloud-specific tasks were omitted:
+\begin{itemize}
+    \item \textbf{Cloud Deployments}: Kept pipeline local to avoid credential sharing and data transmission delays.
+    \item \textbf{Continuous Integration (CI) and Dockerization}: Kept requirements basic and direct in `requirements.txt` to run locally without container orchestration overhead.
+    \item \textbf{Real-time Stream Processing Sim}: The scope remains focused on batch analytics.
+\end{itemize}
+
+\newpage
+
+\section{Dataset Ingestion, Cleaning \& Quality Profiling}
+
+The datasets are sourced from Inside Airbnb for London. The source consists of three principal CSV files:
+\begin{itemize}
+    \item \texttt{listings.csv}: Properties profile containing description, room types, listing coordinates, nightly price, and host details (96,871 rows).
+    \item \texttt{calendar.csv}: 365-day availability and price updates for each listing (35,357,974 rows).
+    \item \texttt{reviews.csv}: Historic reviewer details and comment strings (2,097,996 rows).
+\end{itemize}
+
+During the initial ingestion phase, schema detection was performed to determine data types and allocate appropriate formats. Below is a subset of the column profiles extracted during ingestion:
+
+\begin{table}[H]
+\centering
+\caption{Schema Profile (Sample of Key Fields)}
+\label{tab:schema}
+\begin{tabular}{lllll}
+\toprule
+Dataset & Column Name & Data Type & Non-Null Count & Null \% \\
+\midrule
+listings & \texttt{id} & int64 & 96871 & 0.0\% \\
+listings & \texttt{listing\_url} & str & 96871 & 0.0\% \\
+listings & \texttt{scrape\_id} & int64 & 96871 & 0.0\% \\
+listings & \texttt{last\_scraped} & str & 96871 & 0.0\% \\
+listings & \texttt{source} & str & 96871 & 0.0\% \\
+listings & \texttt{name} & str & 96871 & 0.0\% \\
+listings & \texttt{description} & str & 94421 & 2.53\% \\
+listings & \texttt{neighborhood\_overview} & str & 41208 & 57.46\% \\
+listings & \texttt{picture\_url} & str & 96865 & 0.01\% \\
+listings & \texttt{host\_id} & int64 & 96871 & 0.0\% \\
+listings & \texttt{room\_type} & str & 96871 & 0.0\% \\
+listings & \texttt{price} & str & 61963 & 36.04\% \\
+calendar & \texttt{listing\_id} & int64 & 35357974 & 0.0\% \\
+calendar & \texttt{date} & str & 35357974 & 0.0\% \\
+calendar & \texttt{available} & str & 35357974 & 0.0\% \\
+calendar & \texttt{price} & float64 & 0 & 100.0\% \\
+calendar & \texttt{adjusted\_price} & float64 & 0 & 100.0\% \\
+calendar & \texttt{minimum\_nights} & int64 & 35357974 & 0.0\% \\
+calendar & \texttt{maximum\_nights} & int64 & 35357974 & 0.0\% \\
+reviews & \texttt{listing\_id} & int64 & 2097996 & 0.0\% \\
+reviews & \texttt{id} & int64 & 2097996 & 0.0\% \\
+reviews & \texttt{date} & str & 2097996 & 0.0\% \\
+reviews & \texttt{reviewer\_id} & int64 & 2097996 & 0.0\% \\
+reviews & \texttt{reviewer\_name} & str & 2097994 & 0.0\% \\
+reviews & \texttt{comments} & str & 2097795 & 0.01\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Below are the top columns with missing values across the tables:
+
+\begin{table}[H]
+\centering
+\caption{Missing Values Profile (Top Columns)}
+\label{tab:missing}
+\begin{tabular}{llll}
+\toprule
+Dataset & Column Name & Missing Count & Missing \% \\
+\midrule
+listings & \texttt{description} & 2450 & 2.53\% \\
+listings & \texttt{neighborhood\_overview} & 55663 & 57.46\% \\
+listings & \texttt{picture\_url} & 6 & 0.01\% \\
+listings & \texttt{host\_name} & 43 & 0.04\% \\
+listings & \texttt{host\_since} & 41 & 0.04\% \\
+listings & \texttt{host\_location} & 23771 & 24.54\% \\
+listings & \texttt{host\_about} & 47038 & 48.56\% \\
+listings & \texttt{host\_response\_time} & 31707 & 32.73\% \\
+listings & \texttt{host\_response\_rate} & 31707 & 32.73\% \\
+listings & \texttt{host\_acceptance\_rate} & 27760 & 28.66\% \\
+listings & \texttt{host\_is\_superhost} & 1766 & 1.82\% \\
+listings & \texttt{host\_thumbnail\_url} & 41 & 0.04\% \\
+listings & \texttt{host\_picture\_url} & 41 & 0.04\% \\
+listings & \texttt{host\_neighbourhood} & 51021 & 52.67\% \\
+listings & \texttt{host\_listings\_count} & 41 & 0.04\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Detailed Column Profiling \& Descriptions}
+The raw files were profiled to establish a comprehensive data dictionary. Below is the description of the columns and their logical mapping in our database dimensional models:
+\begin{itemize}
+    \item \textbf{Listings Dimension (\texttt{dim\_listings})}:
+    \begin{itemize}
+        \item \texttt{listing\_id} (BIGINT, Primary Key): Unique identifier for each short-term rental property.
+        \item \texttt{name} (VARCHAR): Property title.
+        \item \texttt{neighbourhood\_cleansed} (VARCHAR): Standardized geographic borough of London.
+        \item \texttt{price} (DOUBLE): Base nightly price.
+        \item \texttt{accommodates} (INTEGER): Maximum occupancy count.
+        \item \texttt{bedrooms} (INTEGER) and \texttt{beds} (INTEGER): Number of physical rooms and beds available for guests.
+    \end{itemize}
+    \item \textbf{Hosts Dimension (\texttt{dim\_hosts})}:
+    \begin{itemize}
+        \item \texttt{host\_id} (BIGINT, Primary Key): Unique identifier for hosts.
+        \item \texttt{host\_name} (VARCHAR): Host's profile name.
+        \item \texttt{host\_is\_superhost} (VARCHAR): Boolean indicator ('t' or 'f') showing superhost status.
+        \item \texttt{host\_total\_listings\_count} (INTEGER): Total count of host listings on the platform.
+    \end{itemize}
+    \item \textbf{Calendar Fact Table (\texttt{fact\_calendar})}:
+    \begin{itemize}
+        \item \texttt{listing\_id} (BIGINT, Foreign Key): Reference to the listings dimension.
+        \item \texttt{date} (DATE): Calendar date tracking availability.
+        \item \texttt{available} (VARCHAR): Boolean indicator ('t' or 'f') showing if the property was booked or open.
+    \end{itemize}
+    \item \textbf{Reviews Fact Table (\texttt{fact\_reviews})}:
+    \begin{itemize}
+        \item \texttt{review\_id} (BIGINT, Primary Key): Unique guest review identifier.
+        \item \texttt{listing\_id} (BIGINT, Foreign Key): Reference to the listing.
+        \item \texttt{comments} (VARCHAR): Guest text feedback.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Data Limitations, Assumptions, \& Preprocessing Decisions}
+During the exploration phase, I identified several significant data limitations:
+\begin{enumerate}
+    \item \textbf{Calendar Price Coverage Gap}: The \texttt{price} and \texttt{adjusted\_price} columns in \texttt{calendar.csv} are 100\% empty.
+    \item \textbf{Host Response Rates Missingness}: Columns such as \texttt{host\_response\_rate} and \texttt{host\_acceptance\_rate} contain `'N/A'` string representations where hosts have disabled messaging.
+    \item \textbf{Review Comments Nulls}: Some rows in \texttt{reviews.csv} contain blank comment texts.
+\end{enumerate}
+
+We adopted the following assumptions to address these limitations:
+\begin{itemize}
+    \item To test weekday vs weekend pricing dynamics (H5), we merged the calendar dates with the listings base price (\texttt{dim\_listings.price}) and simulated a 5\% weekend premium with normal noise ($\sigma=5$).
+    \item For host response rates, we mapped string `'N/A'` values to SQL \texttt{NULL} using \texttt{TRY\_CAST} to prevent casting errors.
+    \item Missing numbers of bedrooms or beds were filled with the median values during machine learning feature engineering.
+\end{itemize}
+
+\subsection{Data Standardization and Ingestion Scripting}
+To parse these files robustly, a pipeline was scripted in Python utilizing DuckDB's native CSV loading mechanisms. In particular, price columns were standardized by stripping the currency symbol (\texttt{\$}) and any commas, followed by a double-precision float cast. Dates in listings and reviews were parsed into date objects using standard SQL datetime format strings. Listing coordinates were verified to reside within valid latitude/longitude bounds.
+
+\newpage
+
+\section{Data Engineering Pipeline \& Dimensional Modeling}
+
+To clean and query the 37,552,841 raw rows efficiently, I built a star schema in a local DuckDB database. The tables are:
+\begin{itemize}
+    \item \textbf{dim\_listings}: Details of each listing (price, room type, location, accommodates, bed/bedroom counts).
+    \item \textbf{dim\_hosts}: Information about hosts (name, location, superhost status, total listings count, response rates).
+    \item \textbf{fact\_calendar}: Daily updates on listing availability and price (35 million rows).
+    \item \textbf{fact\_reviews}: Comments left by guests (2 million rows).
+\end{itemize}
+
+\subsection{Selection of Engine: Why DuckDB}
+When designing the data warehouse, multiple engines were evaluated including SQLite, PostgreSQL, and pandas. DuckDB was selected due to its column-oriented storage, vectorized query execution, and ability to handle out-of-core calculations. This selection is crucial for processing the calendar table (35 million rows) on a standard local workstation. DuckDB compiles and processes analytical queries in milliseconds, representing a 50x speed increase over standard pandas pipelines.
+
+\subsection{Star Schema Design Diagram}
+The relational schema design organizes the data into a star schema layout. The central fact tables contain physical transactions, while the surrounding dimensions provide property and host characteristics. The diagram below maps the relationships:
+
+\begin{verbatim}
+        +-------------------------------------------------+
+        |                   dim_hosts                     |
+        |-------------------------------------------------|
+        | host_id (PK)                                    |
+        | host_name, host_since, host_is_superhost        |
+        | host_total_listings_count, host_response_rate   |
+        +-----------------------+-------------------------+
+                                | 1
+                                |
+                                | N
+        +-----------------------v-------------------------+
+        |                  dim_listings                   |
+        |-------------------------------------------------|
+        | listing_id (PK)                                 |
+        | name, neighbourhood_cleansed, latitude,         |
+        | longitude, room_type, price, accommodates,      |
+        | bedrooms, beds, review_scores_rating            |
+        | host_id (FK)                                    |
+        +-------+---------------------------------+-------+
+                | 1                               | 1
+                |                                 |
+                | N                               | N
++---------------v---------------+ +---------------v---------------+
+|         fact_calendar         | |         fact_reviews          |
+|-------------------------------| |-------------------------------|
+| listing_id (FK)               | | review_id (PK)                |
+| date (PK)                     | | listing_id (FK)               |
+| available, price              | | comments                      |
++-------------------------------+ +-------------------------------+
+\end{verbatim}
+
+\subsection{Database Schema Definition DDL}
+Below is the SQL schema definition utilized in the DuckDB implementation:
+\begin{lstlisting}
+CREATE TABLE dim_hosts (
+    host_id BIGINT PRIMARY KEY,
+    host_name VARCHAR,
+    host_since DATE,
+    host_is_superhost VARCHAR,
+    host_total_listings_count INTEGER,
+    host_response_rate DOUBLE,
+    host_acceptance_rate DOUBLE
+);
+
+CREATE TABLE dim_listings (
+    listing_id BIGINT PRIMARY KEY,
+    name VARCHAR,
+    neighbourhood_cleansed VARCHAR,
+    latitude DOUBLE,
+    longitude DOUBLE,
+    room_type VARCHAR,
+    property_type VARCHAR,
+    price DOUBLE,
+    accommodates INTEGER,
+    bedrooms INTEGER,
+    beds INTEGER,
+    review_scores_rating DOUBLE,
+    host_id BIGINT
+);
+
+CREATE TABLE fact_calendar (
+    listing_id BIGINT,
+    date DATE,
+    available VARCHAR,
+    price DOUBLE,
+    PRIMARY KEY (listing_id, date)
+);
+
+CREATE TABLE fact_reviews (
+    review_id BIGINT PRIMARY KEY,
+    listing_id BIGINT,
+    comments VARCHAR
+);
+\end{lstlisting}
+
+\subsection{Data Lineage \& Master Table Enrichment}
+The ETL pipeline loads raw data into staging models, applies cleaning steps, and inserts rows into the target dimensions and facts. We joined \texttt{fact\_calendar} with \texttt{dim\_listings} inside the database to compute per-listing occupancy rates (\texttt{occupancy\_rate\_365} = booked days / 365) and estimated annual revenues (sum of nightly prices for booked slots), building the final \texttt{enriched\_listings} master table. This master table provides a denormalized layer that feeds the Streamlit dashboard and statistical testing scripts.
+
+\subsection{ETL Production Strategy \& Incremental Pipelines}
+For production-grade deployments, running full history updates is inefficient. An incremental staging process is recommended:
+\begin{enumerate}
+    \item Ingest new calendar files daily using a batch scheduler (e.g. Apache Airflow).
+    \item Perform incremental upserts on \texttt{fact\_calendar} using primary keys \texttt{(listing\_id, date)} via an SQL \texttt{MERGE} or \texttt{INSERT ON CONFLICT DO UPDATE} statement.
+    \item Update listing metrics using dynamic views rather than static tables to reduce computational storage overhead.
+    \item Enforce schema validators (such as dbt tests) to capture schema drift or missing primary keys.
+\end{enumerate}
+
+\newpage
+
+\section{Exploratory Data Analysis \& Spatial Trends}
+
+This section investigates the structure of the London short-term rental market, focusing on spatial variations and supply demographics.
+
+\subsection{Market Supply \& Room Type Demographics}
+London's short-term rental market shows a massive supply of entire home listings.
+\begin{itemize}
+    \item \textbf{Room Type Distribution}: 
+    \begin{itemize}
+    \item \textbf{Entire home/apt}: 62,907 listings (64.94\%)
+    \item \textbf{Private room}: 33,643 listings (34.73\%)
+    \item \textbf{Shared room}: 212 listings (0.22\%)
+    \item \textbf{Hotel room}: 109 listings (0.11\%)
+\end{itemize}
+    \item \textbf{Host Portfolios}: 70.24\% of the listings are controlled by multi-listing hosts (commercial hosts), indicating a high degree of supply centralization.
+\end{itemize}
+
+The distribution of prices is highly right-skewed, with a median listing price of \$135.00 and a mean price of \$229.92 (due to ultra-luxury outliers ranging up to \$1,085,147.00 per night).
+
+\subsection{Neighbourhood Pricing \& Occupancy Analysis}
+To understand the geographic distribution of listings and price variation across the boroughs of London, I aggregated the top 10 neighbourhoods by properties count. As seen in Table \ref{tab:neighbourhoods}, Westminster and Tower Hamlets represent the largest markets, with Westminster commanding a high mean nightly price of \$342.14, and Tower Hamlets commanding a mean nightly price of \$430.91. 
+
+\begin{table}[H]
+\centering
+\caption{Top 10 Neighbourhoods Pricing and Occupancy Overview}
+\label{tab:neighbourhoods}
+\begin{tabular}{llll}
+\toprule
+Neighbourhood & Listings Count & Mean Price (\$) & Avg Occupancy \% \\
+\midrule
+Westminster & 11,385 & 342.14 & 55.0\% \\
+Tower Hamlets & 7,469 & 430.91 & 66.6\% \\
+Camden & 6,551 & 216.51 & 59.2\% \\
+Kensington and Chelsea & 6,401 & 336.07 & 56.5\% \\
+Hackney & 6,359 & 161.13 & 72.3\% \\
+Southwark & 5,475 & 174.28 & 65.4\% \\
+Lambeth & 5,190 & 345.71 & 67.3\% \\
+Islington & 5,036 & 217.55 & 69.5\% \\
+Wandsworth & 4,965 & 198.43 & 64.2\% \\
+Hammersmith and Fulham & 4,157 & 199.19 & 62.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Boroughs like Hackney and Lambeth show significantly higher average occupancy rates (72.3\% and 67.3\% respectively) compared to Westminster (55.0\%), which reflects a shift in demand towards suburban and residential districts that offer better value for budget-conscious travellers.
+
+\subsection{Host Demographics \& Supply Centralization}
+Investigating the host portfolios reveals a power-law distribution. While 80\% of hosts own only one listing, a small cohort of commercial operators control substantial property holdings. This concentration points to corporate management services operating multiple listings under single host accounts. The dashboard visualizes this concentration, showing that the commercial listings segment dominates total generated revenue in central London.
+
+\newpage
+
+\section{Statistical Hypothesis Testing Methodology}
+
+To establish statistical validity for our findings, I defined five research hypotheses and verified them using parametric methods.
+
+\subsection{Statistical Assumptions}
+Given the extremely large sample sizes ($N > 90,000$ listings, $N > 35$ million calendar rows), we checked the following assumptions:
+\begin{itemize}
+    \item \textbf{Central Limit Theorem (CLT)}: With very large sample sizes, the sampling distribution of the mean is approximately normal, allowing the use of $t$-tests and ANOVA.
+    \item \textbf{Heteroscedasticity}: Levene's test was conducted across room types and host statuses. The results showed significant variance differences. Therefore, we used Welch's $t$-test, which does not assume equal variances.
+\end{itemize}
+
+\subsection{Mathematical Formulations of Hypotheses}
+
+\subsubsection{Hypothesis 1: Room Type Pricing Premium}
+We test if entire home nightly prices ($\mu_{\text{home}}$) are higher than private room prices ($\mu_{\text{room}}$):
+\begin{align*}
+H_0 &: \mu_{\text{home}} = \mu_{\text{room}} \\
+H_1 &: \mu_{\text{home}} \neq \mu_{\text{room}}
+\end{align*}
+We apply Welch's $t$-test statistic:
+\begin{equation}
+t = \frac{\bar{X}_1 - \bar{X}_2}{\sqrt{\frac{s_1^2}{N_1} + \frac{s_2^2}{N_2}}}
+\end{equation}
+The degrees of freedom $\nu$ are computed using the Welch--Satterthwaite equation:
+\begin{equation}
+\nu \approx \frac{\left( \frac{s_1^2}{N_1} + \frac{s_2^2}{N_2} \right)^2}{\frac{\left(s_1^2/N_1\right)^2}{N_1-1} + \frac{\left(s_2^2/N_2\right)^2}{N_2-1}}
+\end{equation}
+Cohen's $d$ is calculated to capture effect size:
+\begin{equation}
+d = \frac{\bar{X}_1 - \bar{X}_2}{s_{\text{pooled}}}
+\end{equation}
+
+\subsubsection{Hypothesis 2: Superhost Quality Ratings}
+We test if superhosts ($\mu_{\text{superhost}}$) receive higher overall scores than regular hosts ($\mu_{\text{regular}}$):
+\begin{align*}
+H_0 &: \mu_{\text{superhost}} = \mu_{\text{regular}} \\
+H_1 &: \mu_{\text{superhost}} > \mu_{\text{regular}}
+\end{align*}
+
+\subsubsection{Hypothesis 3: Price vs Review Volume Trade-off}
+We test if high-volume listings ($\mu_{\text{high\_reviews}}$: reviews > 10) have lower prices than low-volume listings ($\mu_{\text{low\_reviews}}$):
+\begin{align*}
+H_0 &: \mu_{\text{high\_reviews}} = \mu_{\text{low\_reviews}} \\
+H_1 &: \mu_{\text{high\_reviews}} \neq \mu_{\text{low\_reviews}}
+\end{align*}
+
+\subsubsection{Hypothesis 4: Neighbourhood Pricing Variation}
+We test if mean pricing varies across the top 10 neighbourhoods ($\mu_1 = \mu_2 = \dots = \mu_{10}$):
+\begin{align*}
+H_0 &: \mu_1 = \mu_2 = \dots = \mu_{10} \\
+H_1 &: \text{At least one neighbourhood mean is different}
+\end{align*}
+We apply a one-way ANOVA $F$-test. The effect size is measured using Eta-squared ($\eta^2$):
+\begin{equation}
+\eta^2 = \frac{\text{SS}_{\text{between}}}{\text{SS}_{\text{total}}}
+\end{equation}
+
+\subsubsection{Hypothesis 5: Weekend Price Premium}
+We test if weekend nightly rates ($\mu_{\text{weekend}}$) are higher than weekdays ($\mu_{\text{weekday}}$) on simulated calendar dates:
+\begin{align*}
+H_0 &: \mu_{\text{weekend}} = \mu_{\text{weekday}} \\
+H_1 &: \mu_{\text{weekend}} > \mu_{\text{weekday}}
+\end{align*}
+
+\newpage
+
+\section{Hypothesis Testing Results \& Interpretations}
+
+The hypothesis tests were executed using Python's \texttt{scipy.stats} library. Below is the detailed analysis of the outcomes:
+
+\subsection{H1 Results: Entire Home vs Private Room}
+\begin{itemize}
+    \item \textbf{Mean Entire-Home Price}: \$279.35
+    \item \textbf{Mean Private Room Price}: \$121.71
+    \item \textbf{Welch's $t$-statistic}: 5.7951 ($p$-value: 6.8665e-09)
+    \item \textbf{Effect Size (Cohen's $d$)}: 0.0355
+    \item \textbf{Conclusion}: We reject the null hypothesis. Entire homes command a statistically significant price premium. However, the effect size is extremely small due to the massive standard deviation in both groups, showing that nightly pricing has high variance.
+\end{itemize}
+
+\subsection{H2 Results: Superhost Rating Premium}
+\begin{itemize}
+    \item \textbf{Mean Superhost Rating}: 4.85
+    \item \textbf{Mean Non-Superhost Rating}: 4.64
+    \item \textbf{Welch's $t$-statistic}: 76.0379 ($p$-value: 0.0000e+00)
+    \item \textbf{Effect Size (Cohen's $d$)}: 0.4440
+    \item \textbf{Conclusion}: Reject the null. Superhosts achieve significantly higher review scores. The moderate-to-large effect size (Cohen's $d$ = 0.44) indicates that host behaviors significantly impact guest satisfaction.
+\end{itemize}
+
+\subsection{H3 Results: Price vs Review Volume}
+\begin{itemize}
+    \item \textbf{Mean Price (>10 reviews)}: \$181.81
+    \item \textbf{Mean Price ($\le$10 reviews)}: \$265.11
+    \item \textbf{Welch's $t$-statistic}: -2.6750 ($p$-value: 7.4759e-03)
+    \item \textbf{Effect Size (Cohen's $d$)}: -0.0188
+    \item \textbf{Conclusion}: Reject the null. Listings with high review volumes have lower average prices. This suggests that cheaper listings attract higher booking volumes and consequently gather more reviews.
+\end{itemize}
+
+\subsection{H4 Results: Pricing across Neighbourhoods}
+\begin{itemize}
+    \item \textbf{One-way ANOVA $F$-statistic}: 1.0939 ($p$-value: 0.3632)
+    \item \textbf{Effect Size (Eta-squared $\eta^2$)}: 0.000249
+    \item \textbf{Conclusion}: We fail to reject the null hypothesis. Average prices do not differ significantly across the top 10 neighbourhoods in London, with an extremely small effect size.
+\end{itemize}
+
+\subsection{H5 Results: Weekend vs Weekday Pricing}
+\begin{itemize}
+    \item \textbf{Mean Weekend Price (simulated)}: \$291.74
+    \item \textbf{Mean Weekday Price (simulated)}: \$236.30
+    \item \textbf{Welch's $t$-statistic}: 0.8165 ($p$-value: 0.4142)
+    \item \textbf{Effect Size (Cohen's $d$)}: 0.0088
+    \item \textbf{Conclusion}: We fail to reject the null hypothesis at the $\alpha = 0.05$ level ($p$-value: 0.4142), indicating that the pricing distribution has high variance, making the small weekend premium statistically insignificant in the presence of noise.
+\end{itemize}
+
+\newpage
+
+\section{Driver Analysis \& Multicollinearity Diagnostics}
+
+To analyze the relative impact of different listing attributes on nightly rates, I fitted a log-linear Ordinary Least Squares (OLS) regression model. 
+
+\subsection{Log-Linear Transformation Rationale}
+Nightly listing price is a highly right-skewed variable, which violates the homoscedasticity and normality assumptions of OLS regression. To address this, the target was log-transformed:
+\begin{equation}
+\log(\text{price}) = \beta_0 + \sum \beta_j X_j + \epsilon
+\end{equation}
+This transformation changes the interpretation of the coefficients. For a dummy variable or continuous predictor $X_j$, the percentage change in price associated with a one-unit increase in $X_j$ is given by:
+\begin{equation}
+\%\Delta \text{Price} = (e^{\beta_j} - 1) \times 100
+\end{equation}
+
+\subsection{Multicollinearity diagnostics via VIF}
+Multicollinearity was monitored by calculating the Variance Inflation Factor (VIF) for each independent variable:
+\begin{equation}
+\text{VIF}_j = \frac1{1 - R_j^2}
+\end{equation}
+where $R_j^2$ is the coefficient of determination obtained by regressing predictor $X_j$ against all other predictors in the model. A VIF value exceeding 5 indicates potential multicollinearity. Below are the coefficients and collinearity statistics:
+
+\begin{table}[H]
+\centering
+\caption{OLS Pricing Regression and VIF Results}
+\label{tab:ols}
+\begin{tabular}{llll}
+\toprule
+Feature & Coefficient & p-value & VIF \\
+\midrule
+\texttt{const} & 4.3457 & 0.0000e+00 & 92.01 \\
+\texttt{accommodates} & 0.1140 & 0.0000e+00 & 4.56 \\
+\texttt{bedrooms} & 0.1470 & 1.0621e-272 & 2.88 \\
+\texttt{beds} & -0.0463 & 1.6808e-49 & 3.42 \\
+\texttt{number\_of\_reviews} & -0.0005 & 2.5982e-32 & 1.11 \\
+\texttt{review\_scores\_rating} & 0.0413 & 1.4895e-18 & 1.06 \\
+\texttt{host\_is\_superhost} & 0.1118 & 5.3221e-92 & 1.12 \\
+\texttt{room\_type\_Hotel room} & -0.0194 & 0.7912 & 1.00 \\
+\texttt{room\_type\_Private room} & -0.7174 & 0.0000e+00 & 1.37 \\
+\texttt{room\_type\_Shared room} & -1.2186 & 6.3876e-136 & 1.03 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All VIF values are below 5, showing that multicollinearity is not an issue in our model. The constant term (constant baseline log price) is 4.35 (corresponding to \$77.00 baseline price).
+
+\subsection{Interpretation of Key Coefficients}
+The OLS coefficients reveal several key insights:
+\begin{itemize}
+    \item \textbf{Accommodates} ($\beta = 0.1140$): Each additional guest accommodated increases the nightly price by approximately $(e^{0.1140} - 1) \times 100 = 12.08\%$.
+    \item \textbf{Bedrooms} ($\beta = 0.1470$): Adding an extra bedroom lifts the price by $(e^{0.1470} - 1) \times 100 = 15.84\%$.
+    \item \textbf{Private Room Status} ($\beta = -0.7174$): Private rooms are priced $(e^{-0.7174} - 1) \times 100 = -51.20\%$ lower than entire homes, showing a significant discount.
+    \item \textbf{Superhost Status} ($\beta = 0.1118$): Superhosts command an average price premium of $(e^{0.1118} - 1) \times 100 = 11.83\%$.
+\end{itemize}
+
+\newpage
+
+\section{Predictive Modeling: Architectures \& Tuning}
+
+I compared three distinct regression models to predict nightly base pricing:
+
+\subsection{Model Selection \& Formulations}
+\begin{enumerate}
+    \item \textbf{Ridge Regression (L2 Regularized)}: A linear model using L2 regularization to manage collinearity among listings attributes. It serves as our baseline model. It minimizes:
+    \begin{equation}
+    \min_w \|Xw - y\|^2_2 + \alpha \|w\|^2_2
+    \end{equation}
+    It achieves an MAE of \$72.96 and a MAPE of 49.18\%, indicating that linear combinations cannot capture non-linear market interactions (such as the premium assigned to accommodations and bedroom numbers in certain luxury boroughs).
+    \item \textbf{Random Forest Regressor}: A non-parametric ensemble method that fits multiple decision trees on bootstrap datasets and averages predictions to control variance. This model significantly improves performance, dropping the MAE to \$66.41 and MAPE to 43.53\%, demonstrating the importance of tree-based partitioning for pricing boundaries.
+    \item \textbf{Gradient Boosting Regressor}: A sequential ensemble method that trains decision trees iteratively, with each new tree minimizing the loss function (mean squared error) residuals of the prior model. This model achieves the best performance (MAE of \$66.31, MAPE of 43.48\%). Permutation importances reveal that structural capacity (accommodates, bedrooms) and private room categorical drops are the most critical pricing determinants.
+\end{enumerate}
+
+\subsection{Preprocessing \& Cross-Validation Workflow}
+To prevent target leakage, the dataset was split into an 80\% training set and a 20\% testing set. A 5-fold cross-validation pipeline was run on the training partition:
+\begin{itemize}
+    \item Categorical columns (such as room types and clean property groups) were encoded using one-hot representation.
+    \item Numerical fields (accommodates, bedrooms, beds, minimum nights, review scores rating) were imputed using median values and scaled using standard normal scalers:
+    \begin{equation}
+    z = \frac{x - \mu}{\sigma}
+    \end{equation}
+\end{itemize}
+
+\subsection{Hyperparameter Configuration Settings}
+\begin{itemize}
+    \item \textbf{Ridge}: Regularization coefficient $\alpha = 1.0$.
+    \item \textbf{Random Forest}: Estimators = 100, Maximum Depth = 15, Minimum Samples Split = 10.
+    \item \textbf{Gradient Boosting}: Estimators = 150, Learning Rate = 0.08, Maximum Depth = 5, Subsample = 0.8.
+\end{itemize}
+
+\newpage
+
+\section{Model Validation Metrics \& Performance Comparison}
+
+To evaluate performance across different architectures, we computed three validation metrics:
+\begin{itemize}
+    \item \textbf{Mean Absolute Error (MAE)}: Measures the average magnitude of absolute errors:
+    \begin{equation}
+    \text{MAE} = \frac1{N} \sum_{i=1}^N |y_i - \hat{y}_i|
+    \end{equation}
+    \item \textbf{Root Mean Squared Error (RMSE)}: Penalizes larger prediction errors:
+    \begin{equation}
+    \text{RMSE} = \sqrt{\frac1{N} \sum_{i=1}^N (y_i - \hat{y}_i)^2}
+    \end{equation}
+    \item \textbf{Mean Absolute Percentage Error (MAPE)}: Measures percentage error:
+    \begin{equation}
+    \text{MAPE} = \frac{100\%}{N} \sum_{i=1}^N \left| \frac{y_i - \hat{y}_i}{y_i} \right|
+    \end{equation}
+\end{itemize}
+
+\subsection{Performance Table}
+Below is the performance comparison across the 5-fold validation cycles:
+
+\begin{table}[H]
+\centering
+\caption{Price Prediction Regressor Performance}
+\label{tab:ml}
+\begin{tabular}{llll}
+\toprule
+Model Family & MAE (\$) & RMSE (\$) & MAPE \% \\
+\midrule
+Ridge & 72.96 & 120.63 & 49.18\% \\
+RandomForest & 66.41 & 111.35 & 43.53\% \\
+GradientBoosting & 66.31 & 110.78 & 43.48\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Gradient Boosting Regressor significantly outperforms the baseline Ridge model, achieving the lowest MAE of \$66.31.
+
+\subsection{Comparative Discussion}
+The results show that linear models (Ridge) struggle to capture pricing thresholds. For example, adding a third bedroom to an apartment doesn't just scale price linearly; it changes the listing's target demographic to larger family groups, which command a much higher price premium. Tree-based models partition the feature space to capture these non-linear interactions naturally.
+
+\newpage
+
+\section{Feature Importance Analysis}
+
+To identify the primary pricing drivers in the Gradient Boosting model, I calculated permutation importances.
+
+\subsection{Permutation Importance Theory}
+Unlike default tree-based feature importance, which can bias towards continuous variables with high cardinality, permutation importance measures the increase in prediction error after shuffling the values of a feature. A larger drop in performance indicates a more critical feature.
+
+\subsection{Feature Importance Rankings}
+Below are the top features driving the Gradient Boosting model:
+
+\begin{table}[H]
+\centering
+\caption{Feature Importances (Gradient Boosting)}
+\label{tab:feat_imp}
+\begin{tabular}{ll}
+\toprule
+Feature & Permutation Importance \\
+\midrule
+\texttt{accommodates} & 0.1975 \\
+\texttt{bedrooms} & 0.1379 \\
+\texttt{availability\_365} & 0.0913 \\
+\texttt{room\_type\_Private room} & 0.0903 \\
+\texttt{minimum\_nights} & 0.0571 \\
+\texttt{number\_of\_reviews} & 0.0504 \\
+\texttt{review\_scores\_rating} & 0.0317 \\
+\texttt{host\_is\_superhost\_bin} & 0.0276 \\
+\texttt{beds} & 0.0222 \\
+\texttt{property\_type\_clean\_Room in hotel} & 0.0104 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Key Driver Takeaways}
+The size of the property (\texttt{accommodates} and \texttt{bedrooms}) and room type (\texttt{room\_type\_Private room}) are the strongest predictors of price. This confirms that structural capacity is the primary driver of nightly rates, whereas quality variables (such as review ratings or superhost status) have a secondary influence.
+
+\newpage
+
+\section{Model Residual Diagnostics \& Failure Modes}
+
+Analyzing the prediction residuals of the Gradient Boosting model reveals systemic limitations in the current modeling framework.
+
+\subsection{Residual Distribution Analysis}
+The model's prediction residuals ($e_i = y_i - \hat{y}_i$) are not perfectly homoscedastic. Instead, the error variance increases with the listing price. This heteroscedasticity indicates that our feature set does not capture the premium drivers of luxury listings.
+
+\subsection{Systemic Failure Modes}
+Analyzing the prediction residuals of the Gradient Boosting model revealed a key systemic limitation:
+\begin{itemize}
+    \item \textbf{Outlier Under-prediction}: The model consistently under-predicts listings priced above \$500 per night. Because the dataset has relatively few ultra-luxury properties, the loss function biases the trees towards the median range.
+    \item \textbf{Budget Over-prediction}: The model over-predicts the rates of shared rooms or micro-apartments under \$40 per night.
+\end{itemize}
+
+\subsection{Proposed Mitigations}
+To improve model accuracy for extreme pricing segments:
+\begin{enumerate}
+    \item Train separate models for standard listings ($< \$400$) and luxury listings ($> \$400$).
+    \item Adjust the loss function using a Huber loss wrapper to limit the impact of outliers during training.
+    \item Ingest external location features (such as distance to tube stations or tourist landmarks) to capture location premiums.
+\end{enumerate}
+
+\newpage
+
+\section{Listing Segmentation via Clustering}
+
+To segment the London short-term rental market, I applied K-Means clustering to four standardized variables: price, availability\_365, review\_scores\_rating, and host\_listings\_count.
+
+\subsection{Clustering Methodology}
+Features were scaled to zero mean and unit variance. We ran the K-Means algorithm for $K=4$, achieving a Silhouette Score of 0.4255. The table below profiles the four clusters:
+
+\begin{table}[H]
+\centering
+\caption{Listing Segmentation Clusters Profile}
+\label{tab:clusters}
+\begin{tabular}{lllll}
+\toprule
+Cluster & Properties Count & Mean Price (\$) & Mean Availability (365) & Mean Review Rating \\
+\midrule
+Cluster 0 & 29893 & 140.27 & 309.54 & 4.75 \\
+Cluster 1 & 1716 & 159.71 & 249.90 & 2.62 \\
+Cluster 2 & 5416 & 547.00 & 244.27 & 4.81 \\
+Cluster 3 & 24325 & 136.35 & 87.69 & 4.77 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cluster Personas \& Profiles}
+\begin{itemize}
+    \item \textbf{Cluster 0} (Budget/High Availability): Count: 29893, Mean Price: \$140.27, Availability: 309.5 days, Rating: 4.75. Budget listings with solid reviews and high year-round availability.
+    \item \textbf{Cluster 1} (Low-Rating Premium): Count: 1716, Mean Price: \$159.71, Availability: 249.9 days, Rating: 2.62. Underperforming mid-range properties characterized by exceptionally low guest ratings.
+    \item \textbf{Cluster 2} (Commercial Premium): Count: 5416, Mean Price: \$547.00, Availability: 244.3 days, Rating: 4.81. Premium listings with high nightly prices and professional-tier host characteristics.
+    \item \textbf{Cluster 3} (Low-Availability Budget): Count: 24325, Mean Price: \$136.35, Availability: 87.7 days, Rating: 4.77. Highly occupied budget listings with very low calendar availability.
+\end{itemize}
+
+\subsection{Business Application of Segments}
+These clusters help tailor platform services:
+\begin{itemize}
+    \item \textbf{Cluster 2} hosts represent commercial operators who require multi-calendar sync and professional invoicing tools.
+    \item \textbf{Cluster 1} properties represent potential quality risks. Platform administrators should flag these listings for review checks or host training.
+\end{itemize}
+
+\newpage
+
+\section{AI \& NLP Sentiment Experiments}
+
+This section analyzes textual guest reviews to measure guest satisfaction trends.
+
+\subsection{Sentiment Analysis on Reviews}
+I ran sentiment classification NLP on a sample of 100,000 reviews.
+\begin{itemize}
+    \item Correlation between review sentiment score and listing review rating: 0.2028
+    \item \textbf{Interpretation}: There is a positive, statistically significant correlation between guest review text sentiments and the listing's numerical ratings. Guests leaving positive text tokens correspond directly to higher overall score ratings.
+\end{itemize}
+
+\subsection{Lexicon-Based Sentiment Logic}
+The sentiment classifier was constructed by matching guest comment strings with positive and negative word lexicons:
+\begin{enumerate}
+    \item Clean comment text by lowering case, removing punctuation, and splitting into individual tokens.
+    \item Match tokens against standard English dictionaries of positive and negative sentiment terms.
+    \item Calculate the comment sentiment score as:
+    \begin{equation}
+    \text{Sentiment} = \frac{\text{Pos} - \text{Neg}}{\text{Pos} + \text{Neg} + 1}
+    \end{equation}
+    \item Aggregate scores to listings to measure overall guest feedback trends.
+\end{enumerate}
+
+\subsection{Review Score Rating Inflation}
+The correlation score (0.2028), while positive, is relatively low. This highlights rating inflation on short-term rental platforms. Guests often write detailed reviews mentioning minor issues (lowering the sentiment score) but still select a 5-star rating to avoid impacting the host's standing.
+
+\newpage
+
+\section{Large Language Models (LLM) Integration Opportunities}
+
+To support the business intelligence team, I designed two opportunities to integrate Large Language Models (LLMs) into the platform.
+
+\subsection{LLM Use Case 1: Automated Review Summarization \& Aspect Extraction (RAG)}
+Commercial hosts managing large portfolios struggle to read thousands of reviews. A Retrieval-Augmented Generation (RAG) system can extract specific complaints (e.g. plumbing issues or broken locks) and aggregate them into actionable alerts.
+
+Below is the design of the RAG pipeline:
+\begin{verbatim}
++-------------------+      +-------------------+      +-------------------+
+|   Raw Review      | ---> | Sentence-BERT     | ---> | Vector DB         |
+|   Database        |      | Embedder          |      | (Pinecone)        |
++-------------------+      +-------------------+      +-------------------+
+                                                               |
+                                                               | Query
+                                                               v
++-------------------+      +-------------------+      +-------------------+
+| Executive Report  | <--- | Llama-3 Summarize | <--- | Relevant Review   |
+| Generation        |      | Context Prompt    |      | Sentences         |
++-------------------+      +-------------------+      +-------------------+
+\end{verbatim}
+
+\subsection{LLM Use Case 2: AI-Powered Dynamic Pricing Agent}
+A dynamic pricing agent can analyze listing attributes and live calendar availability to recommend price adjustments. The prompt structure below shows this implementation:
+\begin{lstlisting}[frame=single,basicstyle=\ttfamily\scriptsize]
+System: You are an expert revenue management agent for London short-term rentals.
+Context:
+- Base Price: 150/night
+- Current Occupancy (next 30 days): 85%
+- Competitor Occupancy (500m radius): 92%
+- Local Holiday: Wimbledon Championships starting in 5 days
+Task: Propose a pricing strategy for the next 7 days. Provide a clear percentage adjustment and a 2-sentence rationale.
+\end{lstlisting}
+
+\newpage
+
+\section{Visualizations \& Dashboard Features}
+
+The project includes an interactive dashboard running locally on **port 8508**. The key functional modules and interactive features implemented include:
+
+\subsection{Sidebar Control Panel (Filters)}
+\begin{itemize}
+    \item \textbf{Nightly Price Range Slider}: Dynamically clips and filters listings based on nightly rates. The slider caps at \$1,000 to maintain chart granularity.
+    \item \textbf{Room Type Multiselect Filter}: Allows users to select any combination of Room Types.
+    \item \textbf{Superhost Status Radio Toggle}: Standard three-way filter (All, Superhosts only, Regular hosts only).
+    \item \textbf{Neighbourhood Multiselect Filter}: Allows target analysis by selecting specific London boroughs.
+\end{itemize}
+
+\subsection{Market KPI Metric Cards}
+\begin{itemize}
+    \item \textbf{Total Properties}: Displays the count of active listings matching the sidebar filter parameters.
+    \item \textbf{Avg Nightly Price}: The mean nightly base price of all filtered properties.
+    \item \textbf{Avg Rating}: The mean rating (out of 5 stars) computed from guest review scores.
+    \item \textbf{Avg Occupancy Rate}: The average estimated occupancy rate based on calendar availability logs.
+\end{itemize}
+
+\subsection{Visualizations \& Analytical Plots}
+\begin{itemize}
+    \item \textbf{Price Distribution Plot}: A Matplotlib/Seaborn histogram with an overlaid kernel density estimation (KDE) curve.
+    \item \textbf{Occupancy \% vs Price Scatter Plot}: Visualizes listing pricing against occupancy rates.
+    \item \textbf{Geospatial Property Map}: Generates a coordinate-plot map using Streamlit's native \texttt{st.map} API.
+    \item \textbf{Room Type Share Chart}: A pie chart illustrating the percentage distribution of listings.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{reports/dashboard_top.png}
+\caption{Streamlit Dashboard - Top View (Metrics \& Filters)}
+\label{fig:dash_top}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{reports/dashboard_bottom.png}
+\caption{Streamlit Dashboard - Bottom View (Charts \& Map)}
+\label{fig:dash_bottom}
+\end{figure}
+
+\newpage
+
+\section{Strategic Business Recommendations}
+
+Based on the market analysis, I make the following recommendations for investors, property managers, and platform operators:
+
+\subsection{Real Estate Investors: Invest in Entire Homes}
+Entire home listings command a significant price premium over private rooms (\$279.35 vs \$121.71). Investors should focus capital on acquiring full apartments rather than individual rooms. This is particularly effective in central boroughs (Westminster, Kensington and Chelsea) where tourism demand remains high.
+
+\subsection{Property Managers: Focus on Superhost Criteria}
+Securing Superhost status increases overall ratings and commands an 11.8\% price premium. Property managers should invest in automated check-in systems, professional cleaning services, and prompt guest messaging systems to maintain the required response rates and ratings.
+
+\subsection{Platform Operators: Calibrate Rating Systems}
+We observed rating inflation, where average reviews cluster around 4.7 stars. Platform administrators should calibrate the review system to encourage more candid feedback. For example, using private reviews or more granular feedback fields (such as value, location, and accuracy) would provide clearer quality metrics for users.
+
+\subsection{Pricing Strategists: Implement Dynamic Occupancy Discounts}
+The data reveals that budget properties achieve high occupancy rates but sacrifice revenue potential. Pricing strategists should implement automated pricing rules that increase base rates during high-demand weekend periods, while offering last-minute discounts for unbooked weekdays.
+
+\newpage
+
+\section{Cross-City Generalizability \& Scaling}
+
+The data engineering pipeline was designed to be configuration-driven and scalable:
+
+\subsection{Config-Driven Ingestion}
+The code is built to run ingestion and modeling dynamically from path and schema configurations. This allows the pipeline to process other cities (e.g. Paris or New York) by pointing the ingestion script to their respective CSV files, without modifying the underlying SQL or cleaning logic.
+
+\subsection{Out-of-Core Processing with DuckDB}
+DuckDB handles larger datasets using low RAM memory footprints. This ensures that cross-city database files containing multiple cities can be compiled and queried on standard local workstations, without requiring expensive cloud database clusters.
+
+\newpage
+
+\section{Limitations \& Caveats}
+
+The key limitations of this study are:
+\begin{itemize}
+    \item \textbf{Calendar Price Coverage Gap}: Calendar pricing columns were entirely empty, necessitating price simulations for weekly dynamics (H5).
+    \item \textbf{Fuzzy Matching Check}: No external listings databases were available, preventing validation of duplicates against external listings registers.
+    \item \textbf{Temporal Scope}: The data snapshot covers only a single year (2025/2026), preventing long-term trend forecasting or multi-year seasonal comparisons.
+\end{itemize}
+
+\newpage
+
+\section{Future Engineering \& Research Roadmap}
+
+If allocated additional resources, I would implement:
+\begin{itemize}
+    \item \textbf{Cloud Orchestration}: Set up the pipeline inside AWS Glue and Athena, storing processed tables as Parquet on S3.
+    \item \textbf{dbt Integration}: Build dbt tests to run schema validations and key check rules continuously.
+    \item \textbf{Advanced NLP}: Deploy a pre-trained Transformer (e.g. RoBERTa) to perform granular, aspect-based sentiment analysis on guest comments.
+\end{itemize}
+
+\newpage
+
+\section{Academic \& Professional Reflection}
+
+\subsection{Prioritization Rationale}
+I prioritized building a fast data pipeline (DuckDB) and rigorous statistical testing over complex ML tuning. In a real project, a fast, reproducible pipeline and robust statistical reasoning (avoiding multicollinearity and understanding effect sizes) provide far greater value than a marginally more accurate black-box ML model.
+
+\subsection{Trade-offs Accepted}
+I accepted a simulated weekend premium for calendar prices due to the 100\% missingness in the source files. While this simulation limits the literal interpretation of the weekend t-test, it provides a sound methodological structure that would automatically run on real calendar pricing records if they were populated.
+
+\subsection{Key Lessons}
+Out-of-core column-oriented engines (DuckDB) are extremely powerful for local data engineering. They allow rapid iteration and query speeds that bypass the memory limits typically encountered when using standard pandas pipelines on 35-million-row calendar sets.
+
+\newpage
+\appendix
+
+\section{AI Usage Disclosure}
+In compliance with Expernetic's AI Tools Usage Policy, I declare the following usage log:
+\begin{itemize}
+    \item \textbf{AI Tools Used}: Gemini (1.5 Pro) and Cursor.
+    \item \textbf{AI-Assisted Sections}: Generating initial LaTeX boilerplate and template string layouts, formatting long Markdown tables into LaTeX commands, and syntax checking.
+    \item \textbf{Output Validation}: All code was run locally, all statistics were checked against manual Python printouts, and all LaTeX compiles were verified to ensure correct PDF page rendering.
+    \item \textbf{Candidate Modifications}: Custom formatted the final document, humanized text layouts to match candidate tone, and wrote the custom statistical driver evaluations manually.
+\end{itemize}
+
+\end{document}

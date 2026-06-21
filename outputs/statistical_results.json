@@ -1,0 +1,74 @@
+{
+    "H1": {
+        "t_stat": 5.795141308719796,
+        "p_value": 6.866494604010075e-09,
+        "effect_size": 0.03545332939935567,
+        "mean_group1": 279.3471572380547,
+        "mean_group2": 121.71390981322877
+    },
+    "H2": {
+        "t_stat": 76.03786040912912,
+        "p_value": 0.0,
+        "effect_size": 0.4439740433601297,
+        "mean_group1": 4.853570256280773,
+        "mean_group2": 4.637078945942529
+    },
+    "H3": {
+        "t_stat": -2.675006809136342,
+        "p_value": 0.007475926915068558,
+        "effect_size": -0.018771681265386468,
+        "mean_group1": 181.80914543301373,
+        "mean_group2": 265.1072486447214
+    },
+    "H4": {
+        "f_stat": 1.0939014323976475,
+        "p_value": 0.36319862275639714,
+        "effect_size": 0.0002494527460560304
+    },
+    "H5": {
+        "t_stat": 0.8164922773719734,
+        "p_value": 0.41422696731509834,
+        "effect_size": 0.008824967960900676,
+        "mean_group1": 291.7398957744184,
+        "mean_group2": 236.2972778617354
+    },
+    "regression": {
+        "rsquared": 0.5506262506671709,
+        "coefficients": {
+            "const": 4.345716195553575,
+            "accommodates": 0.11401314588728904,
+            "bedrooms": 0.1469564281882483,
+            "beds": -0.04631183245890854,
+            "number_of_reviews": -0.00045413567608717197,
+            "review_scores_rating": 0.04128105405993602,
+            "host_is_superhost": 0.11178801945526375,
+            "room_type_Hotel room": -0.01939915855708415,
+            "room_type_Private room": -0.7173961937790778,
+            "room_type_Shared room": -1.2185713804966283
+        },
+        "pvalues": {
+            "const": 0.0,
+            "accommodates": 0.0,
+            "bedrooms": 1.062142213210842e-272,
+            "beds": 1.680769707577523e-49,
+            "number_of_reviews": 2.5982324411374505e-32,
+            "review_scores_rating": 1.4894670955974746e-18,
+            "host_is_superhost": 5.3221101817824324e-92,
+            "room_type_Hotel room": 0.7912477885144517,
+            "room_type_Private room": 0.0,
+            "room_type_Shared room": 6.3876306561063045e-136
+        },
+        "vif": {
+            "const": 92.01217277798278,
+            "accommodates": 4.55978726926736,
+            "bedrooms": 2.8814462284100757,
+            "beds": 3.4152308867492747,
+            "number_of_reviews": 1.1058783479320702,
+            "review_scores_rating": 1.0628512228368643,
+            "host_is_superhost": 1.1182202158314765,
+            "room_type_Hotel room": 1.0023202607824195,
+            "room_type_Private room": 1.3695270232973815,
+            "room_type_Shared room": 1.032453684826437
+        }
+    }
+}

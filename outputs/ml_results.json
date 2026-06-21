@@ -1,0 +1,61 @@
+{
+    "Ridge": {
+        "MAE": 72.96316395308645,
+        "RMSE": 120.62501847545226,
+        "MAPE": 49.18421167066035
+    },
+    "RandomForest": {
+        "MAE": 66.4141321064645,
+        "RMSE": 111.3472944935481,
+        "MAPE": 43.52885869304572
+    },
+    "GradientBoosting": {
+        "MAE": 66.30694159519926,
+        "RMSE": 110.77555625323491,
+        "MAPE": 43.4802597887788
+    },
+    "feature_importances": {
+        "accommodates": 0.19753353516746058,
+        "bedrooms": 0.13794838223304146,
+        "availability_365": 0.09128523044319344,
+        "room_type_Private room": 0.09033619414515981,
+        "minimum_nights": 0.057066050599463944,
+        "number_of_reviews": 0.05038358150254234,
+        "review_scores_rating": 0.031681355328231665,
+        "host_is_superhost_bin": 0.02755748000344862,
+        "beds": 0.022164550688341268,
+        "property_type_clean_Room in hotel": 0.010423207243619536
+    },
+    "clustering": {
+        "silhouette_score": 0.4255004740042431,
+        "profiles": {
+            "cluster_0": {
+                "count": 29893,
+                "mean_price": 140.26645033954438,
+                "mean_availability": 309.5391228715753,
+                "mean_rating": 4.745536078680628
+            },
+            "cluster_1": {
+                "count": 1716,
+                "mean_price": 159.7086247086247,
+                "mean_availability": 249.90384615384616,
+                "mean_rating": 2.620273892773893
+            },
+            "cluster_2": {
+                "count": 5416,
+                "mean_price": 547.000553914328,
+                "mean_availability": 244.27067946824224,
+                "mean_rating": 4.808949409158051
+            },
+            "cluster_3": {
+                "count": 24325,
+                "mean_price": 136.34713257965058,
+                "mean_availability": 87.6867009249743,
+                "mean_rating": 4.773499280575539
+            }
+        }
+    },
+    "nlp": {
+        "sentiment_rating_correlation": 0.20275937370518882
+    }
+}
